@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { ordersTable, orderItemsTable, productsTable, commissionsTable, agentProfilesTable } from "@workspace/db";
 import { authenticate, requireRole } from "../middlewares/auth";
@@ -28,6 +28,35 @@ const UpdateStatusBody = z.object({
   supplierId: z.string().uuid().optional(),
   agentId: z.string().uuid().optional(),
 });
+
+async function supplierOwnsOrder(supplierId: string, orderId: string): Promise<boolean> {
+  const supplierProducts = await db
+    .select({ id: productsTable.id })
+    .from(productsTable)
+    .where(eq(productsTable.supplierId, supplierId));
+
+  if (supplierProducts.length === 0) return false;
+
+  const productIds = supplierProducts.map(p => p.id);
+  const match = await db
+    .select({ orderId: orderItemsTable.orderId })
+    .from(orderItemsTable)
+    .where(
+      eq(orderItemsTable.orderId, orderId)
+    )
+    .limit(1);
+
+  if (match.length === 0) return false;
+
+  const itemsInOrder = await db
+    .select({ productId: orderItemsTable.productId })
+    .from(orderItemsTable)
+    .where(eq(orderItemsTable.orderId, orderId));
+
+  return itemsInOrder.some(
+    i => i.productId && productIds.includes(i.productId)
+  );
+}
 
 router.post("/orders", authenticate, requireRole("customer", "agent"), async (req, res): Promise<void> => {
   const parsed = CreateOrderBody.safeParse(req.body);
@@ -158,10 +187,23 @@ router.get("/orders/:id", authenticate, async (req, res): Promise<void> => {
   }
 
   const { role, userId } = req.user!;
-  if (role !== "admin" &&
-    order.customerId !== userId &&
-    order.agentId !== userId &&
-    order.supplierId !== userId) {
+
+  if (role === "admin") {
+    res.json({ data: order });
+    return;
+  }
+
+  if (role === "supplier") {
+    const owns = await supplierOwnsOrder(userId, rawId);
+    if (!owns) {
+      res.status(403).json({ error: "Access denied" });
+      return;
+    }
+    res.json({ data: order });
+    return;
+  }
+
+  if (order.customerId !== userId && order.agentId !== userId) {
     res.status(403).json({ error: "Access denied" });
     return;
   }
@@ -184,10 +226,15 @@ router.patch("/orders/:id/status", authenticate, requireRole("supplier", "agent"
   }
 
   const { role, userId } = req.user!;
-  if (role !== "admin" &&
-    existing.supplierId !== userId &&
-    existing.agentId !== userId) {
-    res.status(403).json({ error: "Access denied. You are not assigned to this order." });
+
+  if (role === "supplier") {
+    const owns = await supplierOwnsOrder(userId, rawId);
+    if (!owns) {
+      res.status(403).json({ error: "Access denied. Order does not contain your products." });
+      return;
+    }
+  } else if (role === "agent" && existing.agentId !== userId) {
+    res.status(403).json({ error: "Access denied. You are not the assigned agent for this order." });
     return;
   }
 

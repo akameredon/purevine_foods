@@ -79,7 +79,9 @@ export const GetMeResponse = zod.object({
 export const ListProductsQueryParams = zod.object({
   "category": zod.coerce.string().optional(),
   "search": zod.coerce.string().optional(),
-  "supplierId": zod.coerce.string().optional()
+  "supplierId": zod.coerce.string().optional(),
+  "state": zod.coerce.string().optional().describe('Filter by supplier state (location)'),
+  "city": zod.coerce.string().optional().describe('Filter by supplier city (location)')
 })
 
 export const ListProductsResponse = zod.object({

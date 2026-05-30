@@ -360,6 +360,14 @@ export type ListProductsParams = {
 category?: string;
 search?: string;
 supplierId?: string;
+/**
+ * Filter by supplier state (location)
+ */
+state?: string;
+/**
+ * Filter by supplier city (location)
+ */
+city?: string;
 };
 
 export type ListInventoryParams = {

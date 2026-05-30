@@ -124,6 +124,16 @@ paths:
           in: query
           schema:
             type: string
+        - name: state
+          in: query
+          description: Filter by supplier state (location)
+          schema:
+            type: string
+        - name: city
+          in: query
+          description: Filter by supplier city (location)
+          schema:
+            type: string
       responses:
         "200":
           description: Product list
