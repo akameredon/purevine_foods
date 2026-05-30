@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
-import { eq, and } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { ordersTable, orderItemsTable, productsTable, commissionsTable, agentProfilesTable } from "@workspace/db";
 import { authenticate, requireRole } from "../middlewares/auth";
@@ -96,21 +96,56 @@ router.post("/orders", authenticate, requireRole("customer", "agent"), async (re
 router.get("/orders", authenticate, async (req, res): Promise<void> => {
   const { role, userId } = req.user!;
 
-  let conditions;
   if (role === "admin") {
-    conditions = undefined;
-  } else if (role === "supplier") {
-    conditions = eq(ordersTable.supplierId, userId);
-  } else if (role === "agent") {
-    conditions = eq(ordersTable.agentId, userId);
-  } else {
-    conditions = eq(ordersTable.customerId, userId);
+    const orders = await db.select().from(ordersTable).orderBy(ordersTable.createdAt);
+    res.json({ data: orders });
+    return;
   }
 
-  const orders = conditions
-    ? await db.select().from(ordersTable).where(conditions).orderBy(ordersTable.createdAt)
-    : await db.select().from(ordersTable).orderBy(ordersTable.createdAt);
+  if (role === "supplier") {
+    const supplierProducts = await db
+      .select({ id: productsTable.id })
+      .from(productsTable)
+      .where(eq(productsTable.supplierId, userId));
 
+    if (supplierProducts.length === 0) {
+      res.json({ data: [] });
+      return;
+    }
+
+    const productIds = supplierProducts.map(p => p.id);
+    const relevantItems = await db
+      .selectDistinct({ orderId: orderItemsTable.orderId })
+      .from(orderItemsTable)
+      .where(inArray(orderItemsTable.productId, productIds));
+
+    if (relevantItems.length === 0) {
+      res.json({ data: [] });
+      return;
+    }
+
+    const orderIds = relevantItems.map(i => i.orderId).filter(Boolean) as string[];
+    const orders = await db
+      .select()
+      .from(ordersTable)
+      .where(inArray(ordersTable.id, orderIds))
+      .orderBy(ordersTable.createdAt);
+
+    res.json({ data: orders });
+    return;
+  }
+
+  if (role === "agent") {
+    const orders = await db.select().from(ordersTable)
+      .where(eq(ordersTable.agentId, userId))
+      .orderBy(ordersTable.createdAt);
+    res.json({ data: orders });
+    return;
+  }
+
+  const orders = await db.select().from(ordersTable)
+    .where(eq(ordersTable.customerId, userId))
+    .orderBy(ordersTable.createdAt);
   res.json({ data: orders });
 });
 

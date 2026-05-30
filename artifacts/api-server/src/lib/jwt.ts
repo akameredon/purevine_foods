@@ -1,6 +1,10 @@
 import jwt from "jsonwebtoken";
 
-const SECRET = process.env.SESSION_SECRET ?? "purevine-dev-secret-change-in-prod";
+if (!process.env.SESSION_SECRET) {
+  throw new Error("SESSION_SECRET environment variable is required but not set. Set it before starting the server.");
+}
+
+const SECRET = process.env.SESSION_SECRET;
 
 export interface JwtPayload {
   userId: string;

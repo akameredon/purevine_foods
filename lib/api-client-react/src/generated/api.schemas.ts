@@ -332,8 +332,13 @@ export interface AdminStatsResponse {
   data: AdminStatsResponseData;
 }
 
+export type AdminUserListResponseData = {
+  users: UserProfile[];
+  total: number;
+};
+
 export interface AdminUserListResponse {
-  data: UserProfile[];
+  data: AdminUserListResponseData;
 }
 
 export interface DispatchRecord {

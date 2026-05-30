@@ -133,21 +133,33 @@ router.get("/dispatch/nearest", authenticate, async (req, res): Promise<void> =>
     .from(agentProfilesTable)
     .innerJoin(usersTable, eq(agentProfilesTable.userId, usersTable.id));
 
-  let nearestAgent = null;
-  let minAgentDist = Infinity;
+  const deliveryZone = order.deliveryState ?? order.deliveryCity ?? null;
 
-  for (const a of agents) {
-    let dist: number;
-    if (deliveryLat !== null && deliveryLng !== null && a.lat !== null && a.lng !== null) {
-      dist = haversineKm(deliveryLat, deliveryLng, parseFloat(a.lat), parseFloat(a.lng));
-    } else {
-      dist = 0;
+  function pickNearestAgent(candidates: typeof agents) {
+    let nearest = null;
+    let minDist = Infinity;
+    for (const a of candidates) {
+      let dist: number;
+      if (deliveryLat !== null && deliveryLng !== null && a.lat !== null && a.lng !== null) {
+        dist = haversineKm(deliveryLat, deliveryLng, parseFloat(a.lat), parseFloat(a.lng));
+      } else {
+        dist = 0;
+      }
+      if (dist < minDist) {
+        minDist = dist;
+        nearest = { ...a, distanceKm: parseFloat(dist.toFixed(2)) };
+      }
     }
-    if (dist < minAgentDist) {
-      minAgentDist = dist;
-      nearestAgent = { ...a, distanceKm: parseFloat(dist.toFixed(2)) };
-    }
+    return nearest;
   }
+
+  const zoneAgents = deliveryZone
+    ? agents.filter(a => a.zone && a.zone.toLowerCase() === deliveryZone.toLowerCase())
+    : [];
+
+  const nearestAgent = zoneAgents.length > 0
+    ? pickNearestAgent(zoneAgents)
+    : pickNearestAgent(agents);
 
   if (nearestSupplier && nearestSupplier.supplierId) {
     const existing = await db.select({ id: dispatchesTable.id }).from(dispatchesTable).where(eq(dispatchesTable.orderId, order.id));

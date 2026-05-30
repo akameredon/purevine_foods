@@ -454,7 +454,8 @@ export const ListAdminUsersQueryParams = zod.object({
 })
 
 export const ListAdminUsersResponse = zod.object({
-  "data": zod.array(zod.object({
+  "data": zod.object({
+  "users": zod.array(zod.object({
   "id": zod.string(),
   "email": zod.string(),
   "fullName": zod.string(),
@@ -464,7 +465,9 @@ export const ListAdminUsersResponse = zod.object({
   "city": zod.string().nullish(),
   "isActive": zod.string(),
   "createdAt": zod.coerce.date()
-}))
+})),
+  "total": zod.number()
+})
 })
 
 

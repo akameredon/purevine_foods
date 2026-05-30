@@ -1045,9 +1045,15 @@ components:
       type: object
       properties:
         data:
-          type: array
-          items:
-            $ref: "#/components/schemas/UserProfile"
+          type: object
+          properties:
+            users:
+              type: array
+              items:
+                $ref: "#/components/schemas/UserProfile"
+            total:
+              type: integer
+          required: [users, total]
       required: [data]
 
     DispatchRecord:
