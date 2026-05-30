@@ -1,0 +1,3 @@
+- [Orval barrel conflict fix](orval-barrel-conflict.md) — orval zod mode + schemas option generates conflicting names; use patch-zod-barrel.js post-step.
+- [Admin provisioning](admin-provisioning.md) — admin role blocked from self-registration by design; seed via psql direct insert.
+- [Express 5 async routes](express5-patterns.md) — wildcard `/{*splat}`, params are string|string[], handlers need `: Promise<void>`, early returns use `res.status().json(); return;`.

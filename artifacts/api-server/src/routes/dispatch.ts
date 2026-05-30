@@ -1,0 +1,167 @@
+import { Router, type IRouter } from "express";
+import { z } from "zod";
+import { eq, and, gt } from "drizzle-orm";
+import { db } from "@workspace/db";
+import { ordersTable, orderItemsTable, inventoryTable, usersTable, agentProfilesTable, dispatchesTable } from "@workspace/db";
+import { authenticate } from "../middlewares/auth";
+
+const router: IRouter = Router();
+
+router.get("/dispatch", authenticate, async (req, res): Promise<void> => {
+  const rows = await db
+    .select()
+    .from(dispatchesTable)
+    .orderBy(dispatchesTable.createdAt);
+  res.json({ data: rows });
+});
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+    Math.cos((lat2 * Math.PI) / 180) *
+    Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+const NearestQuery = z.object({
+  orderId: z.string().uuid(),
+});
+
+router.get("/dispatch/nearest", authenticate, async (req, res): Promise<void> => {
+  const parsed = NearestQuery.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ error: "orderId (UUID) is required" });
+    return;
+  }
+
+  const [order] = await db.select().from(ordersTable).where(eq(ordersTable.id, parsed.data.orderId));
+  if (!order) {
+    res.status(404).json({ error: "Order not found" });
+    return;
+  }
+
+  const deliveryLat = order.deliveryLat ? parseFloat(order.deliveryLat) : null;
+  const deliveryLng = order.deliveryLng ? parseFloat(order.deliveryLng) : null;
+
+  const items = await db.select().from(orderItemsTable).where(eq(orderItemsTable.orderId, order.id));
+
+  const supplierInventory = await db
+    .select({
+      supplierId: inventoryTable.supplierId,
+      productId: inventoryTable.productId,
+      quantityAvailable: inventoryTable.quantityAvailable,
+      lat: inventoryTable.lat,
+      lng: inventoryTable.lng,
+      locationLabel: inventoryTable.locationLabel,
+      supplierName: usersTable.fullName,
+    })
+    .from(inventoryTable)
+    .innerJoin(usersTable, eq(inventoryTable.supplierId, usersTable.id))
+    .where(gt(inventoryTable.quantityAvailable, 0));
+
+  const supplierMap = new Map<string, { supplierId: string; lat: number | null; lng: number | null; locationLabel: string | null; supplierName: string; productIds: Set<string> }>();
+
+  for (const row of supplierInventory) {
+    if (!supplierMap.has(row.supplierId)) {
+      supplierMap.set(row.supplierId, {
+        supplierId: row.supplierId,
+        lat: row.lat ? parseFloat(row.lat) : null,
+        lng: row.lng ? parseFloat(row.lng) : null,
+        locationLabel: row.locationLabel,
+        supplierName: row.supplierName,
+        productIds: new Set(),
+      });
+    }
+    if (row.productId) {
+      supplierMap.get(row.supplierId)!.productIds.add(row.productId);
+    }
+  }
+
+  const requiredProductIds = new Set(items.map(i => i.productId).filter(Boolean) as string[]);
+
+  const eligibleSuppliers = Array.from(supplierMap.values()).filter(s => {
+    for (const pid of requiredProductIds) {
+      if (!s.productIds.has(pid)) return false;
+    }
+    return true;
+  });
+
+  let nearestSupplier = null;
+  let minSupplierDist = Infinity;
+
+  for (const s of eligibleSuppliers) {
+    let dist = Infinity;
+    if (deliveryLat !== null && deliveryLng !== null && s.lat !== null && s.lng !== null) {
+      dist = haversineKm(deliveryLat, deliveryLng, s.lat, s.lng);
+    } else {
+      dist = 0;
+    }
+    if (dist < minSupplierDist) {
+      minSupplierDist = dist;
+      nearestSupplier = { ...s, distanceKm: parseFloat(dist.toFixed(2)) };
+    }
+  }
+
+  const agents = await db
+    .select({
+      userId: agentProfilesTable.userId,
+      agentName: usersTable.fullName,
+      lat: agentProfilesTable.lat,
+      lng: agentProfilesTable.lng,
+      zone: agentProfilesTable.zone,
+      locationLabel: agentProfilesTable.locationLabel,
+    })
+    .from(agentProfilesTable)
+    .innerJoin(usersTable, eq(agentProfilesTable.userId, usersTable.id));
+
+  let nearestAgent = null;
+  let minAgentDist = Infinity;
+
+  for (const a of agents) {
+    let dist = Infinity;
+    if (deliveryLat !== null && deliveryLng !== null && a.lat !== null && a.lng !== null) {
+      dist = haversineKm(deliveryLat, deliveryLng, parseFloat(a.lat), parseFloat(a.lng));
+    } else {
+      dist = 0;
+    }
+    if (dist < minAgentDist) {
+      minAgentDist = dist;
+      nearestAgent = { ...a, distanceKm: parseFloat(dist.toFixed(2)) };
+    }
+  }
+
+  if (nearestSupplier && nearestSupplier.supplierId) {
+    const existing = await db.select({ id: dispatchesTable.id }).from(dispatchesTable).where(eq(dispatchesTable.orderId, order.id));
+    const dispatchData = {
+      orderId: order.id,
+      supplierId: nearestSupplier.supplierId,
+      agentId: nearestAgent?.userId ?? null,
+      supplierDistanceKm: nearestSupplier.distanceKm.toFixed(2),
+      agentDistanceKm: nearestAgent ? nearestAgent.distanceKm.toFixed(2) : null,
+      routingNotes: `Auto-routed: nearest stocked supplier ${nearestSupplier.locationLabel ?? ""}, nearest agent ${nearestAgent?.zone ?? ""}`.trim(),
+    };
+
+    if (existing.length === 0) {
+      await db.insert(dispatchesTable).values(dispatchData);
+    }
+  }
+
+  res.json({
+    data: {
+      order: { id: order.id, status: order.status, totalAmount: order.totalAmount },
+      nearestSupplier: nearestSupplier
+        ? { supplierId: nearestSupplier.supplierId, name: nearestSupplier.supplierName, location: nearestSupplier.locationLabel, distanceKm: nearestSupplier.distanceKm }
+        : null,
+      nearestAgent: nearestAgent
+        ? { agentId: nearestAgent.userId, name: nearestAgent.agentName, zone: nearestAgent.zone, location: nearestAgent.locationLabel, distanceKm: nearestAgent.distanceKm }
+        : null,
+      eligibleSuppliersCount: eligibleSuppliers.length,
+    },
+  });
+});
+
+export default router;

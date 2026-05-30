@@ -2,21 +2,37 @@ openapi: 3.1.0
 info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
-  version: 0.1.0
-  description: API specification
+  version: 0.2.0
+  description: Purevine Foods Platform API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Authentication & registration
+  - name: products
+    description: Product catalogue
+  - name: inventory
+    description: Supplier inventory management
+  - name: orders
+    description: Order management
+  - name: dispatch
+    description: Smart dispatch routing
+  - name: agents
+    description: Agent & supplier network
+  - name: commissions
+    description: Agent commission tracking
+  - name: admin
+    description: Admin operations
+
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,13 +40,1048 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/register:
+    post:
+      operationId: register
+      tags: [auth]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterBody"
+      responses:
+        "201":
+          description: Registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "409":
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Login with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginBody"
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Get current authenticated user
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+
+  /products:
+    get:
+      operationId: listProducts
+      tags: [products]
+      summary: List all active products
+      parameters:
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: supplierId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Product list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductListResponse"
+    post:
+      operationId: createProduct
+      tags: [products]
+      summary: Create a product (supplier/admin only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProductBody"
+      responses:
+        "201":
+          description: Product created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductResponse"
+
+  /products/{id}:
+    patch:
+      operationId: updateProduct
+      tags: [products]
+      summary: Update a product (supplier/admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProductBody"
+      responses:
+        "200":
+          description: Product updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductResponse"
+    delete:
+      operationId: deleteProduct
+      tags: [products]
+      summary: Soft-delete a product (supplier/admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+
+  /inventory:
+    get:
+      operationId: listInventory
+      tags: [inventory]
+      summary: Get supplier inventory (supplier/admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: supplierId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Inventory list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryListResponse"
+    post:
+      operationId: upsertInventory
+      tags: [inventory]
+      summary: Set stock level for a product (supplier only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertInventoryBody"
+      responses:
+        "201":
+          description: Inventory updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryResponse"
+
+  /orders:
+    get:
+      operationId: listOrders
+      tags: [orders]
+      summary: List orders (role-scoped)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Orders list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderListResponse"
+    post:
+      operationId: createOrder
+      tags: [orders]
+      summary: Create an order (customer/agent)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderBody"
+      responses:
+        "201":
+          description: Order created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /orders/{id}:
+    get:
+      operationId: getOrder
+      tags: [orders]
+      summary: Get a single order with items
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Order detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /orders/{id}/status:
+    patch:
+      operationId: updateOrderStatus
+      tags: [orders]
+      summary: Update order status (supplier/agent/admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOrderStatusBody"
+      responses:
+        "200":
+          description: Status updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+
+  /dispatch/nearest:
+    get:
+      operationId: getNearestDispatch
+      tags: [dispatch]
+      summary: Find nearest supplier and agent for an order
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: orderId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Nearest dispatch result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DispatchNearestResponse"
+
+  /agents:
+    get:
+      operationId: listAgents
+      tags: [agents]
+      summary: List agents (aggregator/admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Agent list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentListResponse"
+
+  /agents/recruit:
+    post:
+      operationId: recruitUser
+      tags: [agents]
+      summary: Recruit an agent or supplier (aggregator/admin only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecruitBody"
+      responses:
+        "200":
+          description: Recruited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResponse"
+
+  /suppliers:
+    get:
+      operationId: listSuppliers
+      tags: [agents]
+      summary: List suppliers (aggregator/admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Supplier list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierListResponse"
+
+  /commissions:
+    get:
+      operationId: listCommissions
+      tags: [commissions]
+      summary: List commissions (agent sees own, admin sees all)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Commission list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommissionListResponse"
+
+  /admin/stats:
+    get:
+      operationId: getAdminStats
+      tags: [admin]
+      summary: Platform-wide stats (admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Platform stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminStatsResponse"
+
+  /admin/users:
+    get:
+      operationId: listAdminUsers
+      tags: [admin]
+      summary: List all users (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: role
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: User list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserListResponse"
+
+  /admin/dispatches:
+    get:
+      operationId: listAdminDispatches
+      tags: [admin]
+      summary: List all dispatches (admin only)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Dispatch log
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DispatchListResponse"
+
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
   schemas:
     HealthStatus:
       type: object
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+
+    SuccessResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            success:
+              type: boolean
+            message:
+              type: string
+
+    RegisterBody:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+        fullName:
+          type: string
+        phone:
+          type: string
+        role:
+          type: string
+          enum: [customer, agent, supplier, aggregator]
+          default: customer
+        state:
+          type: string
+        city:
+          type: string
+      required: [email, password, fullName]
+
+    LoginBody:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+      required: [email, password]
+
+    AuthPayload:
+      type: object
+      properties:
+        token:
+          type: string
+        user:
+          type: object
+          properties:
+            id:
+              type: string
+            email:
+              type: string
+            fullName:
+              type: string
+            role:
+              type: string
+          required: [id, email, fullName, role]
+      required: [token, user]
+
+    AuthResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/AuthPayload"
+      required: [data]
+
+    UserProfile:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        fullName:
+          type: string
+        phone:
+          type: string
+          nullable: true
+        role:
+          type: string
+        state:
+          type: string
+          nullable: true
+        city:
+          type: string
+          nullable: true
+        isActive:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, email, fullName, role, isActive, createdAt]
+
+    UserResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/UserProfile"
+      required: [data]
+
+    Product:
+      type: object
+      properties:
+        id:
+          type: string
+        supplierId:
+          type: string
+          nullable: true
+        name:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+          nullable: true
+        unit:
+          type: string
+        basePrice:
+          type: string
+        imageUrl:
+          type: string
+          nullable: true
+        isActive:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, name, category, unit, basePrice, isActive, createdAt]
+
+    ProductResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/Product"
+      required: [data]
+
+    ProductListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Product"
+      required: [data]
+
+    CreateProductBody:
+      type: object
+      properties:
+        name:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+        unit:
+          type: string
+        basePrice:
+          type: string
+        imageUrl:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+      required: [name, unit, basePrice]
+
+    UpdateProductBody:
+      type: object
+      properties:
+        name:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+        unit:
+          type: string
+        basePrice:
+          type: string
+        imageUrl:
+          type: string
+
+    InventoryItem:
+      type: object
+      properties:
+        id:
+          type: string
+        productId:
+          type: string
+        productName:
+          type: string
+        productUnit:
+          type: string
+        quantityAvailable:
+          type: integer
+        priceOverride:
+          type: string
+          nullable: true
+        lat:
+          type: string
+          nullable: true
+        lng:
+          type: string
+          nullable: true
+        locationLabel:
+          type: string
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, productId, productName, productUnit, quantityAvailable, updatedAt]
+
+    InventoryResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/InventoryItem"
+      required: [data]
+
+    InventoryListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/InventoryItem"
+      required: [data]
+
+    UpsertInventoryBody:
+      type: object
+      properties:
+        productId:
+          type: string
+          format: uuid
+        quantityAvailable:
+          type: integer
+          minimum: 0
+        priceOverride:
+          type: string
+        lat:
+          type: string
+        lng:
+          type: string
+        locationLabel:
+          type: string
+      required: [productId, quantityAvailable]
+
+    OrderItem:
+      type: object
+      properties:
+        id:
+          type: string
+        orderId:
+          type: string
+        productId:
+          type: string
+          nullable: true
+        productName:
+          type: string
+        productUnit:
+          type: string
+        quantity:
+          type: integer
+        unitPrice:
+          type: string
+        lineTotal:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, orderId, productName, productUnit, quantity, unitPrice, lineTotal, createdAt]
+
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+        customerId:
+          type: string
+          nullable: true
+        agentId:
+          type: string
+          nullable: true
+        supplierId:
+          type: string
+          nullable: true
+        status:
+          type: string
+        paymentStatus:
+          type: string
+        totalAmount:
+          type: string
+        deliveryAddress:
+          type: string
+          nullable: true
+        deliveryState:
+          type: string
+          nullable: true
+        deliveryCity:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItem"
+      required: [id, status, paymentStatus, totalAmount, createdAt, updatedAt]
+
+    OrderResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/Order"
+      required: [data]
+
+    OrderListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Order"
+      required: [data]
+
+    CreateOrderBody:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              productId:
+                type: string
+                format: uuid
+              quantity:
+                type: integer
+                minimum: 1
+            required: [productId, quantity]
+        deliveryAddress:
+          type: string
+        deliveryLat:
+          type: string
+        deliveryLng:
+          type: string
+        deliveryState:
+          type: string
+        deliveryCity:
+          type: string
+        notes:
+          type: string
+        agentId:
+          type: string
+      required: [items]
+
+    UpdateOrderStatusBody:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [confirmed, dispatched, delivered, cancelled]
+        supplierId:
+          type: string
+        agentId:
+          type: string
+      required: [status]
+
+    DispatchNearestResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            order:
+              type: object
+              properties:
+                id:
+                  type: string
+                status:
+                  type: string
+                totalAmount:
+                  type: string
+            nearestSupplier:
+              type: object
+              nullable: true
+              properties:
+                supplierId:
+                  type: string
+                name:
+                  type: string
+                location:
+                  type: string
+                  nullable: true
+                distanceKm:
+                  type: number
+            nearestAgent:
+              type: object
+              nullable: true
+              properties:
+                agentId:
+                  type: string
+                name:
+                  type: string
+                zone:
+                  type: string
+                  nullable: true
+                distanceKm:
+                  type: number
+            eligibleSuppliersCount:
+              type: integer
+      required: [data]
+
+    AgentSummary:
+      type: object
+      properties:
+        userId:
+          type: string
+        fullName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+          nullable: true
+        zone:
+          type: string
+          nullable: true
+        locationLabel:
+          type: string
+          nullable: true
+        totalEarnings:
+          type: string
+        commissionRate:
+          type: string
+        aggregatorId:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required: [userId, fullName, email, totalEarnings, commissionRate, createdAt]
+
+    AgentListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentSummary"
+      required: [data]
+
+    RecruitBody:
+      type: object
+      properties:
+        targetEmail:
+          type: string
+          format: email
+        targetRole:
+          type: string
+          enum: [agent, supplier]
+      required: [targetEmail, targetRole]
+
+    SupplierSummary:
+      type: object
+      properties:
+        userId:
+          type: string
+        fullName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+          nullable: true
+        businessName:
+          type: string
+        locationLabel:
+          type: string
+          nullable: true
+        lat:
+          type: string
+          nullable: true
+        lng:
+          type: string
+          nullable: true
+        aggregatorId:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required: [userId, fullName, email, businessName, createdAt]
+
+    SupplierListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierSummary"
+      required: [data]
+
+    Commission:
+      type: object
+      properties:
+        id:
+          type: string
+        agentId:
+          type: string
+        agentName:
+          type: string
+        orderId:
+          type: string
+        orderTotal:
+          type: string
+        rate:
+          type: string
+        amount:
+          type: string
+        status:
+          type: string
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, agentId, agentName, orderId, orderTotal, rate, amount, status, createdAt]
+
+    CommissionListResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            commissions:
+              type: array
+              items:
+                $ref: "#/components/schemas/Commission"
+            summary:
+              type: object
+              properties:
+                totalPending:
+                  type: string
+                totalPaid:
+                  type: string
+      required: [data]
+
+    AdminStatsResponse:
+      type: object
+      properties:
+        data:
+          type: object
+      required: [data]
+
+    AdminUserListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserProfile"
+      required: [data]
+
+    DispatchRecord:
+      type: object
+      properties:
+        id:
+          type: string
+        orderId:
+          type: string
+        supplierId:
+          type: string
+          nullable: true
+        agentId:
+          type: string
+          nullable: true
+        supplierDistanceKm:
+          type: string
+          nullable: true
+        agentDistanceKm:
+          type: string
+          nullable: true
+        routingNotes:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, orderId, createdAt]
+
+    DispatchListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/DispatchRecord"
+      required: [data]
