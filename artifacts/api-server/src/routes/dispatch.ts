@@ -3,15 +3,15 @@ import { z } from "zod";
 import { eq, gt } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { ordersTable, orderItemsTable, inventoryTable, usersTable, agentProfilesTable, dispatchesTable } from "@workspace/db";
-import { authenticate } from "../middlewares/auth";
+import { authenticate, requireRole } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
-router.get("/dispatch", authenticate, async (req, res): Promise<void> => {
-  const rows = await db
-    .select()
-    .from(dispatchesTable)
-    .orderBy(dispatchesTable.createdAt);
+router.get("/dispatch", authenticate, requireRole("admin", "agent"), async (req, res): Promise<void> => {
+  const { role, userId } = req.user!;
+  const rows = role === "admin"
+    ? await db.select().from(dispatchesTable).orderBy(dispatchesTable.createdAt)
+    : await db.select().from(dispatchesTable).where(eq(dispatchesTable.agentId, userId)).orderBy(dispatchesTable.createdAt);
   res.json({ data: rows });
 });
 
