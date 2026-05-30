@@ -239,8 +239,10 @@ router.patch("/orders/:id/status", authenticate, requireRole("supplier", "agent"
   }
 
   const updateData: Record<string, string | null> = { status: parsed.data.status };
-  if (parsed.data.supplierId) updateData.supplierId = parsed.data.supplierId;
-  if (parsed.data.agentId) updateData.agentId = parsed.data.agentId;
+  if (role === "admin") {
+    if (parsed.data.supplierId) updateData.supplierId = parsed.data.supplierId;
+    if (parsed.data.agentId) updateData.agentId = parsed.data.agentId;
+  }
 
   const [order] = await db.update(ordersTable)
     .set(updateData)

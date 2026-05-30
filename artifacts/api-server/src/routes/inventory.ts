@@ -14,6 +14,7 @@ const UpsertInventoryBody = z.object({
   lat: z.string().optional(),
   lng: z.string().optional(),
   locationLabel: z.string().optional(),
+  supplierId: z.string().uuid().optional(),
 });
 
 router.get("/inventory", authenticate, requireRole("supplier", "admin"), async (req, res): Promise<void> => {
@@ -48,23 +49,24 @@ router.post("/inventory", authenticate, requireRole("supplier", "admin"), async 
     return;
   }
 
-  const supplierId = req.user!.userId;
-  const { role } = req.user!;
+  const { role, userId } = req.user!;
 
-  if (role === "supplier") {
-    const [product] = await db
-      .select({ id: productsTable.id, supplierId: productsTable.supplierId })
-      .from(productsTable)
-      .where(eq(productsTable.id, parsed.data.productId));
+  const supplierId = role === "admin" && parsed.data.supplierId
+    ? parsed.data.supplierId
+    : userId;
 
-    if (!product) {
-      res.status(404).json({ error: "Product not found" });
-      return;
-    }
-    if (product.supplierId !== supplierId) {
-      res.status(403).json({ error: "Access denied. You can only manage inventory for your own products." });
-      return;
-    }
+  const [product] = await db
+    .select({ id: productsTable.id, supplierId: productsTable.supplierId, name: productsTable.name, unit: productsTable.unit })
+    .from(productsTable)
+    .where(eq(productsTable.id, parsed.data.productId));
+
+  if (!product) {
+    res.status(404).json({ error: "Product not found" });
+    return;
+  }
+  if (role === "supplier" && product.supplierId !== supplierId) {
+    res.status(403).json({ error: "Access denied. You can only manage inventory for your own products." });
+    return;
   }
 
   const existing = await db.select({ id: inventoryTable.id })
@@ -86,11 +88,29 @@ router.post("/inventory", authenticate, requireRole("supplier", "admin"), async 
   } else {
     [row] = await db.insert(inventoryTable).values({
       supplierId,
-      ...parsed.data,
+      productId: parsed.data.productId,
+      quantityAvailable: parsed.data.quantityAvailable,
+      priceOverride: parsed.data.priceOverride,
+      lat: parsed.data.lat,
+      lng: parsed.data.lng,
+      locationLabel: parsed.data.locationLabel,
     }).returning();
   }
 
-  res.status(201).json({ data: row });
+  res.status(201).json({
+    data: {
+      id: row.id,
+      productId: row.productId,
+      productName: product.name,
+      productUnit: product.unit,
+      quantityAvailable: row.quantityAvailable,
+      priceOverride: row.priceOverride,
+      lat: row.lat,
+      lng: row.lng,
+      locationLabel: row.locationLabel,
+      updatedAt: row.updatedAt,
+    },
+  });
 });
 
 export default router;
