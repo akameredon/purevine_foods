@@ -15,12 +15,14 @@ const CreateProductBody = z.object({
   basePrice: z.string().regex(/^\d+(\.\d{1,2})?$/, "Must be a valid price"),
   imageUrl: z.string().url().optional(),
   tags: z.array(z.string()).optional(),
+  state: z.string().optional(),
+  city: z.string().optional(),
 });
 
 const UpdateProductBody = CreateProductBody.partial();
 
 router.get("/products", async (req, res): Promise<void> => {
-  const { category, search, supplierId } = req.query as Record<string, string>;
+  const { category, search, supplierId, state, city } = req.query as Record<string, string>;
 
   const conditions = [eq(productsTable.isActive, "true")];
 
@@ -32,21 +34,24 @@ router.get("/products", async (req, res): Promise<void> => {
     conditions.push(eq(productsTable.supplierId, supplierId));
   }
 
-  let query = db.select().from(productsTable).where(and(...conditions)).$dynamic();
-
-  if (search) {
-    query = db.select().from(productsTable).where(
-      and(
-        eq(productsTable.isActive, "true"),
-        or(
-          ilike(productsTable.name, `%${search}%`),
-          ilike(productsTable.description, `%${search}%`),
-        ),
-      ),
-    ).$dynamic();
+  if (state) {
+    conditions.push(eq(productsTable.state, state));
   }
 
-  const rows = await query;
+  if (city) {
+    conditions.push(eq(productsTable.city, city));
+  }
+
+  if (search) {
+    conditions.push(
+      or(
+        ilike(productsTable.name, `%${search}%`),
+        ilike(productsTable.description, `%${search}%`),
+      )!,
+    );
+  }
+
+  const rows = await db.select().from(productsTable).where(and(...conditions));
   res.json({ data: rows });
 });
 

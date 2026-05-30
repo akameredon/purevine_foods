@@ -24,6 +24,8 @@ export const productsTable = pgTable("products", {
   imageUrl: text("image_url"),
   isActive: text("is_active").notNull().default("true"),
   tags: text("tags").array(),
+  state: text("state"),
+  city: text("city"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
-import { eq, and, gt } from "drizzle-orm";
+import { eq, gt } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { ordersTable, orderItemsTable, inventoryTable, usersTable, agentProfilesTable, dispatchesTable } from "@workspace/db";
 import { authenticate } from "../middlewares/auth";
@@ -49,6 +49,13 @@ router.get("/dispatch/nearest", authenticate, async (req, res): Promise<void> =>
 
   const items = await db.select().from(orderItemsTable).where(eq(orderItemsTable.orderId, order.id));
 
+  const requiredQty = new Map<string, number>();
+  for (const item of items) {
+    if (item.productId) {
+      requiredQty.set(item.productId, (requiredQty.get(item.productId) ?? 0) + item.quantity);
+    }
+  }
+
   const supplierInventory = await db
     .select({
       supplierId: inventoryTable.supplierId,
@@ -63,7 +70,15 @@ router.get("/dispatch/nearest", authenticate, async (req, res): Promise<void> =>
     .innerJoin(usersTable, eq(inventoryTable.supplierId, usersTable.id))
     .where(gt(inventoryTable.quantityAvailable, 0));
 
-  const supplierMap = new Map<string, { supplierId: string; lat: number | null; lng: number | null; locationLabel: string | null; supplierName: string; productIds: Set<string> }>();
+  type SupplierEntry = {
+    supplierId: string;
+    lat: number | null;
+    lng: number | null;
+    locationLabel: string | null;
+    supplierName: string;
+    productStock: Map<string, number>;
+  };
+  const supplierMap = new Map<string, SupplierEntry>();
 
   for (const row of supplierInventory) {
     if (!supplierMap.has(row.supplierId)) {
@@ -73,19 +88,19 @@ router.get("/dispatch/nearest", authenticate, async (req, res): Promise<void> =>
         lng: row.lng ? parseFloat(row.lng) : null,
         locationLabel: row.locationLabel,
         supplierName: row.supplierName,
-        productIds: new Set(),
+        productStock: new Map(),
       });
     }
     if (row.productId) {
-      supplierMap.get(row.supplierId)!.productIds.add(row.productId);
+      const current = supplierMap.get(row.supplierId)!.productStock.get(row.productId) ?? 0;
+      supplierMap.get(row.supplierId)!.productStock.set(row.productId, current + row.quantityAvailable);
     }
   }
 
-  const requiredProductIds = new Set(items.map(i => i.productId).filter(Boolean) as string[]);
-
   const eligibleSuppliers = Array.from(supplierMap.values()).filter(s => {
-    for (const pid of requiredProductIds) {
-      if (!s.productIds.has(pid)) return false;
+    for (const [pid, needed] of requiredQty.entries()) {
+      const available = s.productStock.get(pid) ?? 0;
+      if (available < needed) return false;
     }
     return true;
   });
@@ -94,7 +109,7 @@ router.get("/dispatch/nearest", authenticate, async (req, res): Promise<void> =>
   let minSupplierDist = Infinity;
 
   for (const s of eligibleSuppliers) {
-    let dist = Infinity;
+    let dist: number;
     if (deliveryLat !== null && deliveryLng !== null && s.lat !== null && s.lng !== null) {
       dist = haversineKm(deliveryLat, deliveryLng, s.lat, s.lng);
     } else {
@@ -102,7 +117,7 @@ router.get("/dispatch/nearest", authenticate, async (req, res): Promise<void> =>
     }
     if (dist < minSupplierDist) {
       minSupplierDist = dist;
-      nearestSupplier = { ...s, distanceKm: parseFloat(dist.toFixed(2)) };
+      nearestSupplier = { ...s, productStock: undefined, distanceKm: parseFloat(dist.toFixed(2)) };
     }
   }
 
@@ -122,7 +137,7 @@ router.get("/dispatch/nearest", authenticate, async (req, res): Promise<void> =>
   let minAgentDist = Infinity;
 
   for (const a of agents) {
-    let dist = Infinity;
+    let dist: number;
     if (deliveryLat !== null && deliveryLng !== null && a.lat !== null && a.lng !== null) {
       dist = haversineKm(deliveryLat, deliveryLng, parseFloat(a.lat), parseFloat(a.lng));
     } else {

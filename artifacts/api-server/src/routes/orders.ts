@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
-import { eq, and, or } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { ordersTable, orderItemsTable, productsTable, commissionsTable, agentProfilesTable } from "@workspace/db";
 import { authenticate, requireRole } from "../middlewares/auth";
@@ -29,7 +29,7 @@ const UpdateStatusBody = z.object({
   agentId: z.string().uuid().optional(),
 });
 
-router.post("/orders", authenticate, async (req, res): Promise<void> => {
+router.post("/orders", authenticate, requireRole("customer", "agent"), async (req, res): Promise<void> => {
   const parsed = CreateOrderBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -38,7 +38,6 @@ router.post("/orders", authenticate, async (req, res): Promise<void> => {
 
   const { items, agentId, ...deliveryInfo } = parsed.data;
 
-  const productIds = items.map((i: { productId: string; quantity: number }) => i.productId);
   const productRows = await db.select().from(productsTable).where(
     eq(productsTable.isActive, "true"),
   );
@@ -143,6 +142,20 @@ router.patch("/orders/:id/status", authenticate, requireRole("supplier", "agent"
     return;
   }
 
+  const [existing] = await db.select().from(ordersTable).where(eq(ordersTable.id, rawId));
+  if (!existing) {
+    res.status(404).json({ error: "Order not found" });
+    return;
+  }
+
+  const { role, userId } = req.user!;
+  if (role !== "admin" &&
+    existing.supplierId !== userId &&
+    existing.agentId !== userId) {
+    res.status(403).json({ error: "Access denied. You are not assigned to this order." });
+    return;
+  }
+
   const updateData: Record<string, string | null> = { status: parsed.data.status };
   if (parsed.data.supplierId) updateData.supplierId = parsed.data.supplierId;
   if (parsed.data.agentId) updateData.agentId = parsed.data.agentId;
@@ -152,28 +165,29 @@ router.patch("/orders/:id/status", authenticate, requireRole("supplier", "agent"
     .where(eq(ordersTable.id, rawId))
     .returning();
 
-  if (!order) {
-    res.status(404).json({ error: "Order not found" });
-    return;
-  }
-
   if (parsed.data.status === "dispatched" && order.agentId) {
     const [agentProfile] = await db.select()
       .from(agentProfilesTable)
       .where(eq(agentProfilesTable.userId, order.agentId));
 
     if (agentProfile) {
-      const rate = parseFloat(agentProfile.commissionRate);
-      const orderTotal = parseFloat(order.totalAmount);
-      const commissionAmount = (orderTotal * rate) / 100;
+      const existingCommission = await db.select({ id: commissionsTable.id })
+        .from(commissionsTable)
+        .where(eq(commissionsTable.orderId, order.id));
 
-      await db.insert(commissionsTable).values({
-        agentId: order.agentId,
-        orderId: order.id,
-        orderTotal: order.totalAmount,
-        rate: agentProfile.commissionRate,
-        amount: commissionAmount.toFixed(2),
-      });
+      if (existingCommission.length === 0) {
+        const rate = parseFloat(agentProfile.commissionRate);
+        const orderTotal = parseFloat(order.totalAmount);
+        const commissionAmount = (orderTotal * rate) / 100;
+
+        await db.insert(commissionsTable).values({
+          agentId: order.agentId,
+          orderId: order.id,
+          orderTotal: order.totalAmount,
+          rate: agentProfile.commissionRate,
+          amount: commissionAmount.toFixed(2),
+        });
+      }
     }
   }
 

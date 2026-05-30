@@ -48,6 +48,7 @@ export const orderItemsTable = pgTable("order_items", {
   unitPrice: decimal("unit_price", { precision: 12, scale: 2 }).notNull(),
   lineTotal: decimal("line_total", { precision: 12, scale: 2 }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
 export const insertOrderSchema = createInsertSchema(ordersTable).omit({
@@ -61,6 +62,7 @@ export const insertOrderSchema = createInsertSchema(ordersTable).omit({
 export const insertOrderItemSchema = createInsertSchema(orderItemsTable).omit({
   id: true,
   createdAt: true,
+  updatedAt: true,
 });
 
 export type InsertOrder = z.infer<typeof insertOrderSchema>;
