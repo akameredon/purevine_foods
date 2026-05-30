@@ -49,6 +49,23 @@ router.post("/inventory", authenticate, requireRole("supplier", "admin"), async 
   }
 
   const supplierId = req.user!.userId;
+  const { role } = req.user!;
+
+  if (role === "supplier") {
+    const [product] = await db
+      .select({ id: productsTable.id, supplierId: productsTable.supplierId })
+      .from(productsTable)
+      .where(eq(productsTable.id, parsed.data.productId));
+
+    if (!product) {
+      res.status(404).json({ error: "Product not found" });
+      return;
+    }
+    if (product.supplierId !== supplierId) {
+      res.status(403).json({ error: "Access denied. You can only manage inventory for your own products." });
+      return;
+    }
+  }
 
   const existing = await db.select({ id: inventoryTable.id })
     .from(inventoryTable)

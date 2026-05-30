@@ -472,9 +472,13 @@ components:
     HealthStatus:
       type: object
       properties:
-        status:
-          type: string
-      required: [status]
+        data:
+          type: object
+          properties:
+            status:
+              type: string
+          required: [status]
+      required: [data]
 
     ErrorResponse:
       type: object

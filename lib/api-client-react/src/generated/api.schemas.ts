@@ -5,8 +5,12 @@
  * Purevine Foods Platform API
  * OpenAPI spec version: 0.2.0
  */
-export interface HealthStatus {
+export type HealthStatusData = {
   status: string;
+};
+
+export interface HealthStatus {
+  data: HealthStatusData;
 }
 
 export interface ErrorResponse {
